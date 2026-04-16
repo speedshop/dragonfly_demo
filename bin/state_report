@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "lib/demo_support"
+
+options = DemoSupport.parse_options(ARGV, state_url: ENV.fetch("STATE_REDIS_URL", nil), format: "json")
+abort "missing --state-url or STATE_REDIS_URL" unless options[:state_url]
+
+DemoSupport.emit(DemoSupport.state_report(options[:state_url]), options[:format])

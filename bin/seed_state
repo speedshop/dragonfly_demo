@@ -1,0 +1,59 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+require "securerandom"
+require "time"
+require_relative "lib/demo_support"
+
+options = DemoSupport.parse_options(ARGV, state_url: ENV.fetch("STATE_REDIS_URL", nil), megabytes: Integer(ENV.fetch("DEMO_DATA_MB", "1024")))
+abort "missing --state-url or STATE_REDIS_URL" unless options[:state_url]
+
+redis = DemoSupport.redis_for(options[:state_url])
+megabytes = options[:megabytes]
+blob_size = 1_048_576
+base = ("x" * (blob_size - 16))
+started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+redis.flushdb
+
+payload = {
+  seeded_at: Time.now.utc.iso8601,
+  target_mb: megabytes,
+  seeded_bytes: megabytes * blob_size
+}
+
+redis.mapped_hmset("demo:seed:meta", payload.transform_values(&:to_s))
+redis.set("demo:seed:target_mb", megabytes)
+redis.set("demo:seed:bytes", payload[:seeded_bytes])
+redis.set("demo:seed:blob_count", megabytes)
+redis.set("demo:seed:complete", 0)
+redis.set("demo:state:mutation_seq", 0)
+redis.del("demo:recent_jobs")
+redis.del("demo:tenant:last_seen")
+redis.del("demo:metrics:jobs")
+
+megabytes.times.each_slice(16) do |slice|
+  redis.pipelined do |pipeline|
+    slice.each do |index|
+      ordinal = index + 1
+      prefix = format("blob-%06d:", ordinal)
+      value = prefix + base
+      pipeline.set("demo:blob:%06d" % ordinal, value)
+      pipeline.hset("demo:blob_meta:%06d" % ordinal, "checksum", SecureRandom.hex(6)) if ordinal <= 32
+    end
+  end
+end
+
+redis.set("demo:seed:complete", 1)
+info = redis.info("memory")
+elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+
+puts JSON.pretty_generate(
+  seeded_at: payload[:seeded_at],
+  target_mb: megabytes,
+  seeded_bytes: payload[:seeded_bytes],
+  elapsed_seconds: elapsed.round(3),
+  used_memory: info.fetch("used_memory", 0).to_i,
+  used_memory_human: info.fetch("used_memory_human", "0B")
+)

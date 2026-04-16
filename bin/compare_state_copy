@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "lib/demo_support"
+
+options = DemoSupport.parse_options(
+  ARGV,
+  source_url: ENV.fetch("SOURCE_STATE_URL", nil),
+  dest_url: ENV.fetch("DEST_STATE_URL", nil),
+  format: "json"
+)
+abort "missing --source-url or SOURCE_STATE_URL" unless options[:source_url]
+abort "missing --dest-url or DEST_STATE_URL" unless options[:dest_url]
+
+DemoSupport.emit(DemoSupport.compare_state(options[:source_url], options[:dest_url]), options[:format])

@@ -1,0 +1,32 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../app/boot"
+
+count = Integer(ARGV[0] || ENV.fetch("SEED_COUNT", "250"))
+scheduled = 0
+immediate = 0
+
+count.times do |index|
+  case index % 10
+  when 0, 1, 2, 3
+    IoJob.perform_async(MigrationLab.fake_payload(kind: "seeded_io", source: "seed_backlog"))
+    immediate += 1
+  when 4, 5, 6
+    CpuJob.perform_async(MigrationLab.fake_payload(kind: "seeded_cpu", source: "seed_backlog"))
+    immediate += 1
+  when 7, 8
+    FlakyJob.perform_async(MigrationLab.fake_payload(kind: "seeded_flaky", source: "seed_backlog"))
+    immediate += 1
+  else
+    FanoutJob.perform_in(rand(20..120), MigrationLab.fake_payload(kind: "seeded_fanout", source: "seed_backlog"))
+    scheduled += 1
+  end
+end
+
+MigrationLab.log(
+  "seed_backlog_completed",
+  requested: count,
+  immediate: immediate,
+  scheduled: scheduled
+)

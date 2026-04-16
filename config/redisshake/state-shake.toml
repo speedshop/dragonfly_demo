@@ -1,0 +1,24 @@
+[scan_reader]
+cluster = false
+address = "redis-state-old:6379"
+scan = true
+ksn = true
+count = 128
+
+[redis_writer]
+cluster = false
+address = "dragonfly-state-new:6379"
+
+[filter]
+block_command = ["FLUSHALL", "FLUSHDB"]
+
+[advanced]
+dir = "/tmp/redisshake-state"
+log_file = "stdout"
+log_level = "info"
+log_interval = 2
+status_port = 19001
+empty_db_before_sync = false
+pipeline_count_limit = 512
+target_redis_max_qps = 200000
+rdb_restore_command_behavior = "rewrite"

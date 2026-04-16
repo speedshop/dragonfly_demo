@@ -1,0 +1,6 @@
+:concurrency: <%= Integer(ENV.fetch("WORKER_CONCURRENCY", "12")) %>
+:timeout: 15
+:queues:
+  - critical
+  - default
+  - low

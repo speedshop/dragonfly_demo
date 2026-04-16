@@ -1,0 +1,130 @@
+services:
+  redis-queue-old:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  redis-state-old:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--notify-keyspace-events", "AKE"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  dragonfly-queue-new:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    command: ["--logtostderr"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  dragonfly-state-new:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    command: ["--logtostderr"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  app:
+    build:
+      context: .
+    image: sidekiq-dragonfly-migration-lab-app
+    environment: &app_env
+      APP_NAME: sidekiq-dragonfly-migration-lab
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-12}
+      PRODUCER_INTERVAL_MS: ${PRODUCER_INTERVAL_MS:-35}
+      PRODUCER_BURST_EVERY: ${PRODUCER_BURST_EVERY:-50}
+      PRODUCER_BURST_SIZE: ${PRODUCER_BURST_SIZE:-6}
+      STATE_MUTATION_LIST_LIMIT: ${STATE_MUTATION_LIST_LIMIT:-250}
+
+  toolbox:
+    image: sidekiq-dragonfly-migration-lab-app
+    init: true
+    command: ["sleep", "infinity"]
+    environment:
+      <<: *app_env
+
+  worker-old:
+    image: sidekiq-dragonfly-migration-lab-app
+    init: true
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml", "-r", "./app/boot.rb"]
+    environment:
+      <<: *app_env
+      ACTIVE_BACKEND: old
+      QUEUE_REDIS_URL: redis://redis-queue-old:6379/0
+      STATE_REDIS_URL: redis://redis-state-old:6379/0
+    depends_on:
+      redis-queue-old:
+        condition: service_healthy
+      redis-state-old:
+        condition: service_healthy
+
+  producer-old:
+    image: sidekiq-dragonfly-migration-lab-app
+    init: true
+    command: ["bundle", "exec", "ruby", "app/producer.rb"]
+    environment:
+      <<: *app_env
+      ACTIVE_BACKEND: old
+      QUEUE_REDIS_URL: redis://redis-queue-old:6379/0
+      STATE_REDIS_URL: redis://redis-state-old:6379/0
+    depends_on:
+      redis-queue-old:
+        condition: service_healthy
+      redis-state-old:
+        condition: service_healthy
+
+  worker-new:
+    image: sidekiq-dragonfly-migration-lab-app
+    init: true
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml", "-r", "./app/boot.rb"]
+    environment:
+      <<: *app_env
+      ACTIVE_BACKEND: new
+      QUEUE_REDIS_URL: redis://dragonfly-queue-new:6379/0
+      STATE_REDIS_URL: redis://dragonfly-state-new:6379/0
+    depends_on:
+      dragonfly-queue-new:
+        condition: service_healthy
+      dragonfly-state-new:
+        condition: service_healthy
+
+  producer-new:
+    image: sidekiq-dragonfly-migration-lab-app
+    init: true
+    command: ["bundle", "exec", "ruby", "app/producer.rb"]
+    environment:
+      <<: *app_env
+      ACTIVE_BACKEND: new
+      QUEUE_REDIS_URL: redis://dragonfly-queue-new:6379/0
+      STATE_REDIS_URL: redis://dragonfly-state-new:6379/0
+    depends_on:
+      dragonfly-queue-new:
+        condition: service_healthy
+      dragonfly-state-new:
+        condition: service_healthy
+
+  redisshake-state:
+    image: ghcr.io/tair-opensource/redisshake:latest
+    init: true
+    entrypoint: ["/app/redis-shake"]
+    command: ["/etc/redisshake/state-shake.toml"]
+    volumes:
+      - ./config/redisshake/state-shake.toml:/etc/redisshake/state-shake.toml:ro
+    depends_on:
+      redis-state-old:
+        condition: service_healthy
+      dragonfly-state-new:
+        condition: service_healthy
+    ports:
+      - "19001:19001"

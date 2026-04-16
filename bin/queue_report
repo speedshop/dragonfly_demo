@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "lib/demo_support"
+
+options = DemoSupport.parse_options(ARGV, queue_url: ENV.fetch("QUEUE_REDIS_URL", nil), format: "json")
+abort "missing --queue-url or QUEUE_REDIS_URL" unless options[:queue_url]
+
+DemoSupport.emit(DemoSupport.queue_report(options[:queue_url]), options[:format])
