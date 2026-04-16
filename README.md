@@ -5,7 +5,7 @@ A Dockerized demo of a **Redis → Dragonfly** migration strategy for a generic 
 - **pre-copy where useful**
 - **explicit switchover where correctness matters**
 
-This repo is intentionally not Bento-specific. It models a more general Rails shape:
+This repo is intentionally not specifc. It models a more general Rails shape:
 
 1. a **queue Redis** used by Sidekiq
 2. a **state Redis** used for non-queue application data
